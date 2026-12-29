@@ -1,6 +1,17 @@
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
-import { RAG_FILE_ACCEPT, attachFileDrop, blockFileNavigation, downloadText, pickTextFile, saveTextFile } from '../js/files.js';
+import {
+  IMAGE_FILE_ACCEPT,
+  RAG_FILE_ACCEPT,
+  attachFileDrop,
+  attachImageDrop,
+  blockFileNavigation,
+  downloadText,
+  pickImageFiles,
+  pickTextFile,
+  readImage,
+  saveTextFile,
+} from '../js/files.js';
 
 class FakeTarget {
   constructor() {
@@ -253,4 +264,100 @@ test('saveTextFile downloads under the suggested name when the picker is unavail
     URL.createObjectURL = original.create;
     URL.revokeObjectURL = original.revoke;
   }
+});
+
+test('pickImageFiles clicks a multi-file input synchronously and resolves every file', async () => {
+  const { doc, created } = fakeInputDocument();
+  const promise = pickImageFiles(doc);
+  const [input] = created;
+  assert.deepEqual([input.type, input.multiple, input.hidden, input.clicks], ['file', true, true, 1]);
+  assert.equal(input.accept, IMAGE_FILE_ACCEPT);
+  for (const type of ['image/png', 'image/webp', 'image/jpeg']) assert.ok(IMAGE_FILE_ACCEPT.split(',').includes(type));
+  const files = [{ name: 'a.png' }, { name: 'b.png' }];
+  input.files = files;
+  input.fire('change');
+  assert.deepEqual(await promise, files);
+  assert.equal(input.removed, true);
+});
+
+test('pickImageFiles resolves an empty list on cancel or an empty selection', async () => {
+  for (const type of ['cancel', 'change']) {
+    const { doc, created } = fakeInputDocument();
+    const promise = pickImageFiles(doc);
+    created[0].files = [];
+    created[0].fire(type);
+    assert.deepEqual(await promise, []);
+    assert.equal(created[0].removed, true);
+  }
+});
+
+test('attachImageDrop passes every dropped file, refuses while disabled and detaches', () => {
+  const element = new FakeTarget();
+  const drops = [];
+  let allowed = true;
+  const detach = attachImageDrop(element, (files) => drops.push(files), () => allowed);
+  const files = [{ name: 'a.png' }, { name: 'b.txt' }];
+  assert.equal(element.fire('dragover', dragOf(['Files'])).dataTransfer.dropEffect, 'copy');
+  assert.equal(element.fire('drop', dragOf(['Files'], files)).defaultPrevented, true);
+  assert.deepEqual(drops, [files]);
+  element.fire('drop', dragOf(['Files'], []));
+  assert.equal(element.fire('drop', dragOf(['text/plain'])).defaultPrevented, false);
+  allowed = false;
+  assert.equal(element.fire('dragover', dragOf(['Files'])).dataTransfer.dropEffect, 'none');
+  assert.equal(element.fire('drop', dragOf(['Files'], files)).defaultPrevented, true);
+  assert.equal(drops.length, 1);
+  detach();
+  assert.equal(element.listeners.size, 0);
+});
+
+async function withImageApis(decode, run) {
+  const original = { create: URL.createObjectURL, revoke: URL.revokeObjectURL, decode: globalThis.createImageBitmap };
+  const urls = { created: [], revoked: [] };
+  URL.createObjectURL = (blob) => {
+    urls.created.push(blob);
+    return `blob:${urls.created.length}`;
+  };
+  URL.revokeObjectURL = (url) => urls.revoked.push(url);
+  globalThis.createImageBitmap = decode;
+  try {
+    await run(urls);
+  } finally {
+    URL.createObjectURL = original.create;
+    URL.revokeObjectURL = original.revoke;
+    if (original.decode === undefined) delete globalThis.createImageBitmap;
+    else globalThis.createImageBitmap = original.decode;
+  }
+}
+
+test('readImage copies the bytes, reads the native size and releases its URL and bitmap', async () => {
+  const bitmap = { width: 64, height: 32, closed: 0, close() { this.closed += 1; } };
+  const decoded = [];
+  const decode = async (blob) => {
+    decoded.push(blob);
+    return bitmap;
+  };
+  await withImageApis(decode, async (urls) => {
+    const file = new File([new Uint8Array([1, 2, 3])], 'a.png', { type: 'image/png' });
+    const image = await readImage(file);
+    assert.deepEqual([image.width, image.height, image.source, image.url], [64, 32, bitmap, 'blob:1']);
+    assert.notEqual(image.blob, file);
+    assert.equal(image.blob.type, 'image/png');
+    assert.deepEqual([...new Uint8Array(await image.blob.arrayBuffer())], [1, 2, 3]);
+    assert.equal(decoded[0], image.blob);
+    assert.equal(urls.created[0], image.blob);
+    assert.deepEqual([urls.revoked, bitmap.closed], [[], 0]);
+    image.release();
+    assert.deepEqual([urls.revoked, bitmap.closed], [['blob:1'], 1]);
+  });
+});
+
+test('readImage rejects a file that cannot be read or decoded and creates no URL', async () => {
+  const decode = async () => {
+    throw new Error('not decodable');
+  };
+  await withImageApis(decode, async (urls) => {
+    await assert.rejects(readImage(new File(['x'], 'a.png', { type: 'image/png' })), /not decodable/);
+    await assert.rejects(readImage({ type: '', arrayBuffer: () => Promise.reject(new Error('unreadable')) }), /unreadable/);
+    assert.deepEqual(urls.created, []);
+  });
 });
