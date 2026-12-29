@@ -82,6 +82,8 @@ A shape may have **one sprite**. The sprite is visual only and never affects phy
 - The sprite anchor is the texture center (PIXI anchor 0.5, 0.5).
 - The sprite's image can be changed by the timeline through the shape's `sprite` channel ([§4.2](04-animation-model.md#42-channels)). Offset, angle, scale and z are the same for every image of that shape.
 - **Sprite assets** live in a file-level table (`sprites[]`: `id`, `name`, `src`). `src` is a path **relative to the `.rag.json` file** (e.g. `humanoid/head.png`). The editor imports PNG/WebP/JPEG images. Spritesheets/atlases are handled by the host's texture resolver at runtime ([§7.3](07-ragimporter.md#73-sprites-and-rendering)); editor-side atlas support is backlog.
+- Sprites with the same `z` are drawn in `bodies` order, then fixture order, later ones on top.
+- **Images in the editor.** The file stores only `src`; image data lives in the editor session, outside the document and the undo history, tied to its sprite asset. Undoing an import or deleting an asset keeps its image, so Redo or Undo brings the asset back with it. New and Load release every image. An asset of a loaded file has no image until one is supplied ([§5.3](05-3-header.md#53-header), Load; not built yet, #158), and its sprites are drawn as placeholders ([§5.4](05-4-viewport.md#54-viewport)).
 - Shapes without a sprite are invisible in production, unless the instance was spawned with `debug: true`.
 
 ## 2.4 Joints

@@ -32,6 +32,7 @@ These rules hold everywhere in the editor ([§5.1](05-1-modes.md#51-editor-modes
 | Cycle ‹, › ([§5.8](05-8-animation-timeline.md#58-animation-timeline)) | the playhead is in cycle 1; in the cycle limit | "first cycle"; "cycle limit reached" |
 | Delete | no body, shape or joint is selected | "select a body, shape or joint" |
 | Delete | only the root is selected | "the ragdoll root cannot be deleted" |
+| Delete image ([§5.6](05-6-hierarchy-assets-problems.md#56-hierarchy-assets-and-problems-panels), Assets) | no sprite asset is selected; a selected one is in use | "select an image"; "in use, see Used by" |
 | Duplicate | nothing duplicable is selected ([§5.6](05-6-hierarchy-assets-problems.md#56-hierarchy-assets-and-problems-panels)) | "select a body, shape or non-loop joint" |
 | Rename | not exactly one object is selected | "select one object" |
 | Group | fewer than two bodies in the selection; invalid geometry ([§2.2](02-object-model.md#22-bodies-and-shapes)) | "select shapes of two or more bodies"; "a shape has invalid geometry" |
