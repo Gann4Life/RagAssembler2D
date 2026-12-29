@@ -171,9 +171,120 @@ test('resolveChannels clamps multipliers and ignores unknown targets', () => {
   assert.equal(pose.joints.has('ghost'), false);
 });
 
-test('resolveChannels rejects more than one layer', () => {
-  const layer = { clip: clipOf([]), time: 0 };
-  assert.throws(() => resolveChannels(def, [layer, layer]), /single layer/);
+const nearly = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} != ${expected}`);
+const held = (channel, value, extra) => clipOf([tr(channel === 'sprite' ? 's1' : 'j1', channel, [0, value])], extra);
+const j1Of = (layers) => resolveChannels(def, layers).joints.get('j1');
+const spriteOf = (layers) => resolveChannels(def, layers).sprites.get('s1');
+
+test('layers: an override layer lerps over the result below by its weight', () => {
+  const layers = [{ clip: held('angle', 1), time: 0 }, { clip: held('angle', 3), time: 0, weight: 0.25 }];
+  nearly(j1Of(layers).angle, 1.5);
+  nearly(j1Of([...layers, { clip: held('angle', 0), time: 0, weight: 0.5 }]).angle, 0.75);
+});
+
+test('layers: a layer only affects the channels its clip tracks', () => {
+  const pose = j1Of([{ clip: held('angle', 1), time: 0 }, { clip: held('strength', 0.3), time: 0 }, { clip: clipOf([tr('j1', 'angle')]), time: 0 }]);
+  nearly(pose.angle, 1);
+  nearly(pose.strength, 0.3);
+  const both = resolveChannels(def, [
+    { clip: clipOf([tr('j1', 'angle', [0, 1]), tr('j2', 'angle', [0, 2])]), time: 0 },
+    { clip: held('angle', 5), time: 0 },
+  ]);
+  assert.equal(both.joints.get('j1').angle, 5);
+  assert.equal(both.joints.get('j2').angle, 2);
+});
+
+test('layers: an additive layer offsets angles and scales multipliers', () => {
+  const additive = { blend: 'additive' };
+  nearly(j1Of([{ clip: held('angle', 1), time: 0 }, { clip: held('angle', 2, additive), time: 0, weight: 0.5 }]).angle, 2);
+  nearly(j1Of([{ clip: held('gain', 0.8), time: 0 }, { clip: held('gain', 0.5, additive), time: 0, weight: 0.5 }]).gain, 0.6);
+});
+
+test('layers: discrete channels override at weight 0.5 even in additive clips', () => {
+  const below = { clip: held('sprite', 'a'), time: 0 };
+  const above = held('sprite', 'b', { blend: 'additive' });
+  assert.equal(spriteOf([below, { clip: above, time: 0, weight: 0.49 }]), 'a');
+  assert.equal(spriteOf([below, { clip: above, time: 0, weight: 0.5 }]), 'b');
+});
+
+test('layers: rates blend like the angle', () => {
+  const ramp = (slope, extra) => clipOf([tr('j1', 'angle', [0, 0], [2, 2 * slope])], extra);
+  const base = { clip: ramp(1), time: 0.5 };
+  nearly(j1Of([base, { clip: ramp(3), time: 0.5, weight: 0.25, speed: 2 }]).angleRate, 0.75 + 1.5);
+  nearly(j1Of([base, { clip: ramp(3, { blend: 'additive' }), time: 0.5, weight: 0.5 }]).angleRate, 2.5);
+  nearly(j1Of([base, { clip: held('strength', 1), time: 0.5 }]).angleRate, 1);
+});
+
+test('crossfade: both clips blend over the same below and lerp by progress', () => {
+  const below = { clip: held('angle', 1), time: 0 };
+  const from = { clip: held('angle', 2, { blend: 'additive' }), time: 0 };
+  const fade = (progress) => ({ clip: held('angle', 5), time: 0, weight: 0.5, crossfade: { from, progress } });
+  nearly(j1Of([below, fade(0)]).angle, 3);
+  nearly(j1Of([below, fade(0.25)]).angle, 3);
+  nearly(j1Of([{ clip: held('angle', 0), time: 0 }, fade(0.25)]).angle, 0.75 * 2 + 0.25 * 2.5);
+  nearly(j1Of([below, fade(1)]).angle, 3);
+});
+
+test('crossfade: a channel tracked by one side fades to or from below, and rates follow', () => {
+  const below = { clip: held('strength', 0.8), time: 0 };
+  const walk = clipOf([tr('j1', 'angle', [0, 0], [2, 4])]);
+  const limp = held('strength', 0.4);
+  const pose = j1Of([below, { clip: limp, time: 0, crossfade: { from: { clip: walk, time: 1 }, progress: 0.25 } }]);
+  nearly(pose.angle, 1.5);
+  nearly(pose.angleRate, 1.5);
+  nearly(pose.strength, 0.7);
+});
+
+test('crossfade: an additive incoming clip still lerps from the outgoing side, angle and rate', () => {
+  const ramp = (slope, extra) => clipOf([tr('j1', 'angle', [0, 0], [2, 2 * slope])], extra);
+  const additive = { blend: 'additive' };
+  const from = { clip: held('angle', 4), time: 0 };
+  nearly(j1Of([{ clip: held('angle', 3, additive), time: 0, crossfade: { from, progress: 0.25 } }]).angle, 3.75);
+  const moving = { clip: ramp(1), time: 0.5 };
+  nearly(j1Of([{ clip: ramp(3, additive), time: 0.5, crossfade: { from: moving, progress: 0.5 } }]).angleRate, 2);
+});
+
+test('crossfade: each side scales its rate by its own speed', () => {
+  const ramp = clipOf([tr('j1', 'angle', [0, 0], [2, 2])]);
+  const from = { clip: ramp, time: 0.5, speed: 2 };
+  nearly(j1Of([{ clip: ramp, time: 0.5, speed: 1, crossfade: { from, progress: 0.5 } }]).angleRate, 1.5);
+});
+
+test('crossfade: sprites switch at the middle, also when only the outgoing clip tracks them', () => {
+  const from = { clip: held('sprite', 'a'), time: 0 };
+  const into = (clip, progress) => [{ clip, time: 0, crossfade: { from, progress } }];
+  assert.equal(spriteOf(into(held('sprite', 'b'), 0.49)), 'a');
+  assert.equal(spriteOf(into(held('sprite', 'b'), 0.5)), 'b');
+  assert.equal(spriteOf(into(held('angle', 1), 0.49)), 'a');
+  assert.equal(spriteOf(into(held('angle', 1), 0.5)), 'img');
+});
+
+test('crossfade: entering an empty layer is a weight, and stopping to an empty layer is its reverse', () => {
+  const below = { clip: held('angle', 1), time: 0 };
+  const clip = held('angle', 3);
+  for (const fade of [0, 0.3, 1]) {
+    const entering = j1Of([below, { clip, time: 0, crossfade: { from: { clip: null }, progress: fade } }]);
+    nearly(entering.angle, j1Of([below, { clip, time: 0, weight: fade }]).angle);
+    const leaving = j1Of([below, { clip: null, crossfade: { from: { clip, time: 0 }, progress: 1 - fade } }]);
+    nearly(leaving.angle, entering.angle);
+  }
+});
+
+test('crossfade: an interrupted crossfade continues from its blended state', () => {
+  const first = { clip: held('angle', 2), time: 0, crossfade: { from: { clip: held('angle', 0), time: 0 }, progress: 0.5 } };
+  const second = (progress) => [{ clip: held('angle', 5), time: 0, crossfade: { from: first, progress } }];
+  nearly(j1Of(second(0)).angle, j1Of([first]).angle);
+  nearly(j1Of(second(0.5)).angle, 3);
+});
+
+test('overrides apply over the stacked layers, and multipliers are clamped at the end', () => {
+  const layers = [{ clip: held('angle', 1), time: 0 }, { clip: held('angle', 2), time: 0, weight: 0.5 }];
+  const pose = resolveChannels(def, layers, {}, new Map([['j1', { angle: 0, weight: 0.5, strength: 7 }]])).joints.get('j1');
+  nearly(pose.angle, 0.75);
+  assert.equal(pose.strength, 1);
+  const release = new Map([['j1', { angle: 0, weight: 0.5, strength: 0 }]]);
+  const strong = resolveChannels(def, [{ clip: held('strength', 2), time: 0 }], {}, release).joints.get('j1');
+  assert.equal(strong.strength, 1);
 });
 
 const body = (id, x, y, angle = 0) => ({ id, position: [x, y], angle });
