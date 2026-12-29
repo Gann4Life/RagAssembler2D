@@ -183,7 +183,8 @@ test('layers: an override layer lerps over the result below by its weight', () =
 });
 
 test('layers: a layer only affects the channels its clip tracks', () => {
-  const pose = j1Of([{ clip: held('angle', 1), time: 0 }, { clip: held('strength', 0.3), time: 0 }, { clip: held('angle'), time: 0 }]);
+  const pose = j1Of([{ clip: held('angle', 1), time: 0 }, { clip: held('strength', 0.3), time: 0 }, { clip: clipOf([tr('j1', 'angle')]), time: 0 }]);
+  nearly(pose.angle, 1);
   nearly(pose.strength, 0.3);
   const both = resolveChannels(def, [
     { clip: clipOf([tr('j1', 'angle', [0, 1]), tr('j2', 'angle', [0, 2])]), time: 0 },
@@ -234,6 +235,21 @@ test('crossfade: a channel tracked by one side fades to or from below, and rates
   nearly(pose.strength, 0.7);
 });
 
+test('crossfade: an additive incoming clip still lerps from the outgoing side, angle and rate', () => {
+  const ramp = (slope, extra) => clipOf([tr('j1', 'angle', [0, 0], [2, 2 * slope])], extra);
+  const additive = { blend: 'additive' };
+  const from = { clip: held('angle', 4), time: 0 };
+  nearly(j1Of([{ clip: held('angle', 3, additive), time: 0, crossfade: { from, progress: 0.25 } }]).angle, 3.75);
+  const moving = { clip: ramp(1), time: 0.5 };
+  nearly(j1Of([{ clip: ramp(3, additive), time: 0.5, crossfade: { from: moving, progress: 0.5 } }]).angleRate, 2);
+});
+
+test('crossfade: each side scales its rate by its own speed', () => {
+  const ramp = clipOf([tr('j1', 'angle', [0, 0], [2, 2])]);
+  const from = { clip: ramp, time: 0.5, speed: 2 };
+  nearly(j1Of([{ clip: ramp, time: 0.5, speed: 1, crossfade: { from, progress: 0.5 } }]).angleRate, 1.5);
+});
+
 test('crossfade: sprites switch at the middle, also when only the outgoing clip tracks them', () => {
   const from = { clip: held('sprite', 'a'), time: 0 };
   const into = (clip, progress) => [{ clip, time: 0, crossfade: { from, progress } }];
@@ -266,6 +282,9 @@ test('overrides apply over the stacked layers, and multipliers are clamped at th
   const pose = resolveChannels(def, layers, {}, new Map([['j1', { angle: 0, weight: 0.5, strength: 7 }]])).joints.get('j1');
   nearly(pose.angle, 0.75);
   assert.equal(pose.strength, 1);
+  const release = new Map([['j1', { angle: 0, weight: 0.5, strength: 0 }]]);
+  const strong = resolveChannels(def, [{ clip: held('strength', 2), time: 0 }], {}, release).joints.get('j1');
+  assert.equal(strong.strength, 1);
 });
 
 const body = (id, x, y, angle = 0) => ({ id, position: [x, y], angle });
