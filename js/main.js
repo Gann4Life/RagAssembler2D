@@ -67,7 +67,7 @@ const editor = createEditor({
     saveText: (fileName, text) => saveTextFile(document, fileName, text),
   },
 });
-const { actions, history, modes, selection, model, settings, camera, tools, rename } = editor;
+const { actions, history, modes, selection, model, images, settings, camera, tools, rename } = editor;
 settings.on('settings', () => saveSettings(settings.toJSON()));
 
 const header = createHeader(document);
@@ -364,6 +364,7 @@ document.addEventListener('keydown', (event) => {
 
 const viewport = await createViewport(PIXI, viewportHost, {
   model,
+  images,
   camera,
   settings,
   selection,

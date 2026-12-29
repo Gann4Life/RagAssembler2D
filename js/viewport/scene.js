@@ -1,6 +1,7 @@
 import { transformPoint } from '../../lib/geometry.js';
 import { defaultsOf } from '../../lib/schema.js';
 import { ROOT_UID } from '../model/model.js';
+import { spriteDisplays } from '../model/sprites.js';
 import { COLORS } from './style.js';
 
 /**
@@ -15,6 +16,8 @@ import { COLORS } from './style.js';
 
 const FALLBACK_PIXELS_PER_METER = defaultsOf('document').units.pixelsPerMeter;
 const FALLBACK_COLOR = defaultsOf('shape', 'circle').editor.color;
+const PLACEHOLDER_ALPHA = 0.6;
+const SPRITE_ANCHOR = 0.5;
 const COLOR_PATTERN = /^#[0-9a-f]{6}$/i;
 const SHAPE_STYLES = Object.freeze({
   shapes: Object.freeze({ fill: 0.4, stroke: 1 }),
@@ -76,14 +79,15 @@ export function shapeOutline(shape) {
  * camera (`scale = camera.scale / pixelsPerMeter`), and one display object per root, body and shape, keyed by
  * uid. Model `change` events update entries one by one (add, remove, move, dirty `set`), flushed once per frame
  * from the PIXI shared ticker; only `reset` rebuilds. `display.mode` sets the sprite layer's visibility and the
- * shape style. Outlines stay 1 CSS px wide: shapes are redrawn when the scale changes. Sprites are not drawn
- * until the asset store provides textures.
+ * shape style. Outlines stay 1 CSS px wide: shapes are redrawn when the scale changes. The sprites layer shows `spriteDisplays`,
+ * recomputed at most once per frame while the layer is visible, after the model, the pose or the session images
+ * change, with one texture per session image, destroyed when the image is released.
  * @param {object} PIXI The PIXI.js v8 namespace.
  * @param {{ model: import('../model/model.js').Model, camera: import('./camera.js').Camera,
- *   settings: import('../settings.js').Settings }} options
+ *   settings: import('../settings.js').Settings, images: import('../model/sprite-images.js').SpriteImages }} options
  * @returns {Scene}
  */
-export function createScene(PIXI, { model, camera, settings }) {
+export function createScene(PIXI, { model, camera, settings, images }) {
   const view = new PIXI.Container();
   view.label = 'scene';
   const world = new PIXI.Container();
@@ -99,6 +103,9 @@ export function createScene(PIXI, { model, camera, settings }) {
   const entries = new Map();
   const dirtyTransforms = new Set();
   const dirtyShapes = new Set();
+  const spriteViews = new Map();
+  const textures = new Map();
+  let spritesDirty = true;
   let currentPose = null;
   let drawnScale = camera.scale;
 
@@ -245,10 +252,86 @@ export function createScene(PIXI, { model, camera, settings }) {
     if (style.stroke > 0) graphics.stroke({ width: pixelsPerMeter() / camera.scale, color: COLORS.shapeOutline, alpha: style.stroke, alignment: 0.5 });
   };
 
+  const textureOf = (image) => {
+    let texture = textures.get(image);
+    if (texture === undefined) {
+      texture = new PIXI.Texture({ source: new PIXI.ImageSource({ resource: image.source }) });
+      textures.set(image, texture);
+    }
+    return texture;
+  };
+
+  const destroySpriteView = (uid) => {
+    spriteViews.get(uid).display.destroy();
+    spriteViews.delete(uid);
+  };
+
+  const spriteViewOf = (uid, image) => {
+    const existing = spriteViews.get(uid);
+    if (existing?.image === image) return existing;
+    if (existing) destroySpriteView(uid);
+    const display = image === null ? new PIXI.Graphics() : new PIXI.Sprite({ texture: textureOf(image), anchor: SPRITE_ANCHOR });
+    display.label = `sprite:${uid}`;
+    spritesLayer.addChild(display);
+    const created = { image, display, drawn: null };
+    spriteViews.set(uid, created);
+    return created;
+  };
+
+  const drawPlaceholder = (spriteView, { width, height }) => {
+    const ppm = pixelsPerMeter();
+    const signature = `${width}:${height}:${ppm}:${camera.scale}`;
+    if (spriteView.drawn === signature) return;
+    spriteView.drawn = signature;
+    const [halfW, halfH] = [(width * ppm) / 2, (height * ppm) / 2];
+    spriteView.display
+      .clear()
+      .rect(-halfW, -halfH, 2 * halfW, 2 * halfH)
+      .moveTo(-halfW, -halfH)
+      .lineTo(halfW, halfH)
+      .moveTo(-halfW, halfH)
+      .lineTo(halfW, -halfH)
+      .stroke({ width: ppm / camera.scale, color: COLORS.spritePlaceholder, alpha: PLACEHOLDER_ALPHA, alignment: 0.5 });
+  };
+
+  const updateSprites = () => {
+    const ppm = pixelsPerMeter();
+    const displays = spriteDisplays(model, images, currentPose);
+    const shown = new Set(displays.map((item) => item.shape));
+    for (const uid of [...spriteViews.keys()]) if (!shown.has(uid)) destroySpriteView(uid);
+    displays.forEach((item, index) => {
+      const spriteView = spriteViewOf(item.shape, item.image);
+      const { display } = spriteView;
+      display.position.set(item.x * ppm, -item.y * ppm);
+      display.rotation = -item.angle;
+      display.zIndex = index;
+      if (item.image === null) drawPlaceholder(spriteView, item.placeholder);
+      else display.scale.set(item.scale[0], item.scale[1]);
+    });
+  };
+
+  const markSprites = () => {
+    spritesDirty = true;
+  };
+
+  const onImages = ({ released }) => {
+    for (const image of released) {
+      for (const [uid, spriteView] of [...spriteViews]) if (spriteView.image === image) destroySpriteView(uid);
+      textures.get(image)?.destroy(true);
+      textures.delete(image);
+    }
+    markSprites();
+  };
+
   const flush = () => {
     if (camera.scale !== drawnScale) {
       drawnScale = camera.scale;
       markShapes();
+      markSprites();
+    }
+    if (spritesDirty && spritesLayer.visible) {
+      spritesDirty = false;
+      updateSprites();
     }
     for (const uid of dirtyTransforms) applyTransform(uid);
     dirtyTransforms.clear();
@@ -276,10 +359,12 @@ export function createScene(PIXI, { model, camera, settings }) {
 
   const onChange = ({ changes }) => {
     for (const change of changes) applyChange(change);
+    markSprites();
   };
   const onReset = () => {
     currentPose = null;
     build();
+    markSprites();
   };
   const onSettings = ({ key }) => {
     if (key === 'display.mode') applyDisplayMode();
@@ -287,6 +372,7 @@ export function createScene(PIXI, { model, camera, settings }) {
 
   const offChange = model.on('change', onChange);
   const offReset = model.on('reset', onReset);
+  const offImages = images.on('images', onImages);
   const offCamera = camera.on('camera', placeWorld);
   const offSettings = settings.on('settings', onSettings);
   PIXI.Ticker.shared.add(flush);
@@ -299,6 +385,7 @@ export function createScene(PIXI, { model, camera, settings }) {
     setPose(pose) {
       currentPose = pose ?? null;
       for (const [uid, entry] of entries) if (entry.type === 'body') dirtyTransforms.add(uid);
+      markSprites();
     },
     pose() {
       return currentPose;
@@ -307,10 +394,14 @@ export function createScene(PIXI, { model, camera, settings }) {
       PIXI.Ticker.shared.remove(flush);
       offChange();
       offReset();
+      offImages();
       offCamera();
       offSettings();
       entries.clear();
+      spriteViews.clear();
       view.destroy({ children: true });
+      for (const texture of textures.values()) texture.destroy(true);
+      textures.clear();
     },
   };
 }

@@ -1,11 +1,13 @@
 /**
  * Viewport colors as `0xRRGGBB` integers: hover and selection, invalid feedback, shape outlines, gizmos, the
- * transform gizmo's X arrow, Y arrow, rotation ring and free-move square, and the outline of point handles.
- * @type {Readonly<{ highlight: number, invalid: number, shapeOutline: number, gizmo: number, gizmoX: number, gizmoY: number, gizmoZ: number, gizmoFree: number, handleOutline: number }>}
+ * transform gizmo's X arrow, Y arrow, rotation ring and free-move square, and the outline of point handles, and the
+ * placeholder of a sprite without an image.
+ * @type {Readonly<{ highlight: number, invalid: number, shapeOutline: number, spritePlaceholder: number, gizmo: number, gizmoX: number, gizmoY: number, gizmoZ: number, gizmoFree: number, handleOutline: number }>}
  */
 export const COLORS = Object.freeze({
   highlight: 0x5b9cf5,
   shapeOutline: 0xf08a24,
+  spritePlaceholder: 0xf5a524,
   gizmoZ: 0x3d6dff,
   invalid: 0xe5484d,
   gizmo: 0xd8dade,
