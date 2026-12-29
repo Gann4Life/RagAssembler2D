@@ -4,6 +4,7 @@ import { openMenu } from '../menu.js';
 import { actionTitle } from '../header.js';
 import { attachTooltip } from '../tooltip.js';
 import { createRenameInput } from '../rename-field.js';
+import { attachAssetDrop } from '../asset-drag.js';
 
 /**
  * @typedef {object} Hierarchy
@@ -146,7 +147,8 @@ function rowContent(doc, row) {
 /**
  * Mounts the Hierarchy panel into a dock panel element, replacing its content: a toolbar with the search field,
  * the Add menu and the Delete button, then the object tree. Selection goes through `editor.selection`; Add and
- * Delete run the `add-shape`, `add-joint` and `delete` actions. Never mutates the model itself.
+ * Delete run the `add-shape`, `add-joint` and `delete` actions; a sprite asset dropped on a shape
+ * row goes to `editor.assignSprite`. Never mutates the model itself.
  * @param {HTMLElement} element Panel element given by the dock.
  * @param {import('../editor.js').Editor} editor Editor core.
  * @returns {Hierarchy}
@@ -530,6 +532,18 @@ export function createHierarchy(element, editor) {
     selectByMove(rows[move.index], event);
   });
 
+  const detachAssetDrop = attachAssetDrop(tree, {
+    shapeAt: (event) => {
+      const li = rowOf(event.target);
+      const item = li === null ? undefined : rows[rowIndexOf(li.dataset.key)]?.item;
+      return item?.kind === 'shape' ? item.uid : null;
+    },
+    onHover: (uid) => {
+      for (const [key, li] of rowElements) li.classList.toggle('is-drop-target', uid !== null && key === String(uid));
+    },
+    onDrop: (assetUid, shapeUid) => editor.assignSprite([shapeUid], assetUid),
+  });
+
   const onChange = () => {
     dirty = true;
     refreshButtons();
@@ -588,6 +602,7 @@ export function createHierarchy(element, editor) {
     renameRow,
     destroy() {
       for (const off of unsubscribe) off();
+      detachAssetDrop();
       if (frame !== 0) view.cancelAnimationFrame(frame);
       frame = 0;
       menu?.close();

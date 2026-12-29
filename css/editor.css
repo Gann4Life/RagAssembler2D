@@ -780,6 +780,12 @@ body.dock-resizing-column * {
   outline-offset: -2px;
 }
 
+.hierarchy-row.is-drop-target {
+  outline: 1px solid var(--focus);
+  outline-offset: -1px;
+  background: var(--surface-hover);
+}
+
 .hierarchy-row.is-dimmed {
   color: var(--text-muted);
 }
@@ -835,6 +841,121 @@ body.dock-resizing-column * {
   background: none;
   color: var(--focus);
   font-weight: 600;
+}
+
+.dock-panel.assets-panel {
+  place-items: stretch;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+  overflow: hidden;
+}
+
+.assets-import {
+  padding: 0 8px;
+}
+
+.assets-list {
+  grid-area: 2 / 1;
+  min-height: 0;
+  margin: 0;
+  padding: 2px 0;
+  list-style: none;
+  overflow: auto;
+  user-select: none;
+}
+
+.assets-row {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  align-items: center;
+  column-gap: 8px;
+  padding: 4px 8px;
+  cursor: default;
+}
+
+.assets-row:hover {
+  background: var(--surface-hover);
+}
+
+.assets-row[aria-selected="true"] {
+  background: color-mix(in srgb, var(--focus) 35%, transparent);
+}
+
+.assets-row:focus {
+  outline: none;
+}
+
+.assets-row:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.assets-thumbnail {
+  grid-row: 1 / 3;
+  width: 32px;
+  height: 32px;
+  object-fit: contain;
+}
+
+.assets-thumbnail.is-missing {
+  display: grid;
+  place-items: center;
+  color: var(--warning);
+}
+
+.assets-panel svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+.assets-thumbnail.is-missing svg {
+  width: 28px;
+  height: 28px;
+}
+
+.assets-name,
+.assets-src {
+  grid-column: 2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.assets-name.is-muted,
+.assets-src {
+  color: var(--text-muted);
+}
+
+.assets-src {
+  font-size: 11px;
+}
+
+.assets-empty {
+  grid-area: 2 / 1;
+  align-self: start;
+  margin: 0;
+  padding: 8px;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+.assets-empty[hidden],
+.assets-usage[hidden] {
+  display: none;
+}
+
+.assets-usage {
+  grid-area: 3 / 1;
+  max-height: 140px;
+  padding: 6px 8px 8px;
+  border-top: 1px solid var(--border);
+  overflow: auto;
 }
 
 .version-label {

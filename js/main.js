@@ -9,6 +9,7 @@ import { createDock } from './panels/dock.js';
 import { PANELS } from './panels/layout.js';
 import { createHierarchy } from './panels/hierarchy.js';
 import { createInspector } from './panels/inspector.js';
+import { createAssets } from './panels/assets.js';
 import { createTimeline } from './panels/timeline.js';
 import { TimelinePlayer } from './timeline-player.js';
 import { bindAnimateView } from './model/animate-preview.js';
@@ -17,7 +18,16 @@ import { openMenu } from './menu.js';
 import { Settings } from './settings.js';
 import { openSettings } from './settings-dialog.js';
 import { confirmDialog, noticeDialog } from './confirm-dialog.js';
-import { RAG_FILE_ACCEPT, attachFileDrop, blockFileNavigation, pickTextFile, saveTextFile } from './files.js';
+import {
+  RAG_FILE_ACCEPT,
+  attachFileDrop,
+  blockFileNavigation,
+  pickImageFiles,
+  pickTextFile,
+  readImage,
+  saveTextFile,
+} from './files.js';
+import { attachAssetDrop } from './asset-drag.js';
 import { loadSettings, saveSettings } from './storage.js';
 import { ROOT_UID } from './model/model.js';
 import { renameAnchor, renamePoint } from './rename.js';
@@ -66,6 +76,7 @@ const editor = createEditor({
     openText: () => pickTextFile(document, RAG_FILE_ACCEPT),
     saveText: (fileName, text) => saveTextFile(document, fileName, text),
   },
+  imageFiles: { pick: () => pickImageFiles(document), read: readImage },
 });
 const { actions, history, modes, selection, model, images, settings, camera, tools, rename } = editor;
 settings.on('settings', () => saveSettings(settings.toJSON()));
@@ -78,6 +89,7 @@ const dock = createDock(document.getElementById('workspace'), {
 });
 const hierarchy = createHierarchy(dock.panelElement('hierarchy'), editor);
 createInspector(dock.panelElement('inspector'), editor);
+createAssets(dock.panelElement('assets'), editor);
 const frameClock = Object.freeze({
   request: (callback) => requestAnimationFrame(callback),
   cancel: (handle) => cancelAnimationFrame(handle),
@@ -372,6 +384,16 @@ const viewport = await createViewport(PIXI, viewportHost, {
   tools,
   insets: () => framingInsets(toolbar.width()),
   onSpaceTap: () => actions.run('toggle-play'),
+});
+
+attachAssetDrop(viewportHost, {
+  shapeAt: (event) => {
+    const rect = viewportHost.getBoundingClientRect();
+    const hits = viewport.hitTest({ x: event.clientX - rect.left, y: event.clientY - rect.top });
+    return hits.find((uid) => model.get(uid)?.type === 'shape') ?? null;
+  },
+  onHover: (uid) => viewport.gizmos.setHover(uid),
+  onDrop: (assetUid, shapeUid) => editor.assignSprite([shapeUid], assetUid),
 });
 
 const animateView = bindAnimateView({
