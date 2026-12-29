@@ -103,7 +103,7 @@
 - [ ] #39 Key selected button and K hotkey
 - [ ] #93 Show the mode and clip summary in the folded Timeline bar
 - [x] #125 Select: rotation in Animate mode keys the parent joint angle at the playhead
-- [ ] #171 Evaluator: layers, additive blending, crossfades and procedural hook
+- [x] #171 Evaluator: layers, additive blending, crossfades and procedural hook
 - [ ] #172 Timeline zoom, Duplicate clip and Clip inspector page
 - [ ] #173 Root and sprite tracks, + Track, track deletion and asset drop
 - [ ] #174 Timeline key multi-select, copy/paste and key inspector
@@ -156,6 +156,11 @@
 - [ ] #210 Spike: find the remaining leg jitter at 20 velocity iterations
 - [ ] #211 Spike: measure whether fewer substeps are enough with 1 kg bodies
 - [ ] #214 Keyed target rate during fades
+- [ ] #226 List joint and body names of a parsed ragdoll
+- [ ] #227 Find the ragdoll body under a world point
+- [ ] #228 Add grab, drag and impulse helpers for ragdoll bodies
+- [ ] #229 Validate the view frame assumed by toWorld and toPixi
+- [ ] #230 Let lookAt follow a target without per-frame calls
 
 ## Phase 5 – Demo
 - [ ] #57 Author the demo humanoid with idle and walk clips in the editor
@@ -176,3 +181,5 @@
 - [x] #97 Document version tags and release branches in CLAUDE.md
 - [x] #98 Extend read-only PowerShell permission allowlist
 - [ ] #166 Spike: import a rag file into the current document (limbs as prefabs)
+- [ ] #231 Reverse clip playback (negative speed)
+- [ ] #232 Aim chain: procedural aim over a joint chain with full priority over clips
