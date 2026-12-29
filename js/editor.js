@@ -1,3 +1,4 @@
+import { Emitter } from '../lib/emitter.js';
 import { defaultsOf } from '../lib/schema.js';
 import { Model, ROOT_UID } from './model/model.js';
 import { applyTorque, torqueMessage, touchesRig } from './model/motor-torque.js';
@@ -54,6 +55,8 @@ import { hingeTool } from './tools/hinge.js';
  *   step, selects them and reports rejected files through the `notify` option; waits for an open gesture after reading.
  *   Resolves the new uids, empty when nothing was imported (no `imageFiles` option, Simulate mode, another import being
  *   read, only rejected files, or the document replaced meanwhile); never rejects.
+ * @property {(listener: (reading: boolean) => void) => (() => void)} onImporting Subscribes to image reading: `true`
+ *   when an import starts reading its files, `false` when it ends, whatever its result. Returns the unsubscribe function.
  * @property {(shapeUids: ReadonlyArray<number>, assetUid: number|null) => boolean} assignSprite Sets, or clears with
  *   `null`, the sprite asset of shapes as one undo step; returns `false` and changes nothing when refused (not Edit mode,
  *   a gesture, a pending confirmation, no shapes, or uids of other types).
@@ -665,7 +668,12 @@ export function createEditor({
     reason: () => modeReason('edit.rest'),
   });
 
+  const importing = new Emitter();
   let reading = false;
+  const setReading = (value) => {
+    reading = value;
+    importing.emit('importing', value);
+  };
   const gestureEnd = () =>
     new Promise((resolve) => {
       const off = history.on('history', () => {
@@ -698,7 +706,7 @@ export function createEditor({
       replaced = true;
     });
     const unstored = new Set();
-    reading = true;
+    setReading(true);
     try {
       const results = await Promise.all([...files].map(readImageFile));
       const read = results.filter(({ image }) => image !== null);
@@ -713,8 +721,8 @@ export function createEditor({
       return [];
     } finally {
       offReset();
-      reading = false;
       for (const image of unstored) image.release();
+      setReading(false);
     }
   };
   if (imageFiles !== null) {
@@ -843,6 +851,7 @@ export function createEditor({
     setRootBody: setRootBodyOn,
     images,
     importImages,
+    onImporting: (listener) => importing.on('importing', listener),
     assignSprite: assignSpriteTo,
   });
 }

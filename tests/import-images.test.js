@@ -147,6 +147,23 @@ test('importImages drops and releases what it read when Simulate started, and is
   assert.deepEqual(log.reads, ['a.png']);
 });
 
+test('onImporting reports when reading starts and ends, with the import action already refreshed', async () => {
+  const held = heldRead();
+  const { editor, importImages, actions } = setup({ read: held.read });
+  const seen = [];
+  const off = editor.onImporting((reading) => seen.push([reading, actions.isEnabled('import-images')]));
+  const importing = importImages([png('a.png')]);
+  assert.deepEqual(seen, [[true, false]]);
+  held.release();
+  await importing;
+  assert.deepEqual(seen, [[true, false], [false, true]]);
+  await importImages([{ name: 'x.gif', type: 'image/gif' }]);
+  assert.deepEqual(seen.slice(2), [[true, false], [false, true]]);
+  off();
+  await importImages([]);
+  assert.equal(seen.length, 4);
+});
+
 test('importImages waits for an open gesture to end and stays out of its undo step', async () => {
   const { importImages, names, history, model } = setup();
   history.beginGesture();

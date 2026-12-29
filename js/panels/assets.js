@@ -341,10 +341,7 @@ export function createAssets(element, editor) {
 
   const detachDrop = attachImageDrop(
     element,
-    (files) => {
-      editor.importImages(files).then(refreshButtons);
-      refreshButtons();
-    },
+    (files) => editor.importImages(files),
     () => actions.isEnabled(IMPORT_ACTION.id),
   );
 
@@ -369,6 +366,7 @@ export function createAssets(element, editor) {
     selection.on('selection', onSelection),
     history.on('history', refreshButtons),
     modes.on('mode', refreshButtons),
+    editor.onImporting(refreshButtons),
   ];
 
   render();
