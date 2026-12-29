@@ -3,6 +3,8 @@ import { ROOT_UID } from '../model/model.js';
 import { bodyPage } from './body-page.js';
 import { jointPage } from './joint-page.js';
 import { rootPage } from './root-page.js';
+import { shapePage } from './shape-page.js';
+import { spriteAssetPage } from './sprite-asset-page.js';
 
 /**
  * What the inspector shows for the current selection.
@@ -23,7 +25,14 @@ import { rootPage } from './root-page.js';
  * Page builders by node type, plus `document` for an empty selection. Later object types add one entry each.
  * @type {Readonly<Record<string, (ctx: import('./rows.js').PageContext) => ReadonlyArray<import('./rows.js').InspectorSection>>>}
  */
-export const PAGE_BUILDERS = Object.freeze({ document: rootPage, root: rootPage, body: bodyPage, joint: jointPage });
+export const PAGE_BUILDERS = Object.freeze({
+  document: rootPage,
+  root: rootPage,
+  body: bodyPage,
+  shape: shapePage,
+  joint: jointPage,
+  spriteAsset: spriteAssetPage,
+});
 
 const TYPE_NAMES = Object.freeze({
   document: ['Document', 'document', 'documents'],
@@ -95,10 +104,11 @@ function page(fields, mode) {
  * page; a type without a builder gives an `unbuilt` page. Rows are editable only in Edit mode without a gesture; in Animate, animated rows show the
  * value at the playhead. Pure.
  * @param {{ model: import('../model/model.js').Model, selection: import('../model/selection.js').Selection,
- *   modes: import('../modes.js').Modes, history: import('../commands/history.js').History }} editor Editor core parts.
+ *   modes: import('../modes.js').Modes, history: import('../commands/history.js').History,
+ *   images?: Pick<import('../model/sprite-images.js').SpriteImages, 'get'>|null }} editor Editor core parts.
  * @returns {Readonly<InspectorPage>} The page.
  */
-export function inspectorPage({ model, selection, modes, history }) {
+export function inspectorPage({ model, selection, modes, history, images = null }) {
   const list = selection.focus === 'timeline' ? selection.timeline : selection.objects;
   const empty = list.length === 0;
   const uids = empty ? [ROOT_UID] : [...list];
@@ -135,6 +145,7 @@ export function inspectorPage({ model, selection, modes, history }) {
       ? Object.freeze({ clip: modes.clip, time: modes.playhead, editable: modes.can('edit.animation') && !gesture })
       : null,
     pixelsPerMeter,
+    images,
   });
   return page({ kind: 'object', type, uids, title, sections: build(ctx), pixelsPerMeter }, modes.mode);
 }

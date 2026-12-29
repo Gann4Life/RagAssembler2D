@@ -63,8 +63,10 @@ Default location ([§5.2](05-2-panels.md#52-panels)): right bottom. The inspecto
 | selfCollide | bool, default false ([§2.5](02-object-model.md#25-collision-rules)). |
 | categoryBits, maskBits | 16-bit checkbox grid. |
 | color | Editor and debug-draw only. |
-| **Sprite:** asset | Dropdown with thumbnails, or "(none)". Animatable as the `sprite` channel; its key button comes with sprite tracks. |
+| **Sprite:** asset | Dropdown of the sprite assets by name (the id when empty), in `sprites` order, with "(none)" first. Choosing one assigns or clears the sprite of every selected shape ([§5.6](05-6-hierarchy-assets-problems.md#56-hierarchy-assets-and-problems-panels), Assets). Animatable as the `sprite` channel; until sprite tracks are built it has no key button and Animate shows the document value read-only. |
 | **Sprite:** offset, angle, scale, z, visible | [§2.3](02-object-model.md#23-sprites). |
+
+The Shape page is built in two parts: name, id, type and the sprite asset with #21, the other rows with #22.
 
 **Joint (revolute)**
 
@@ -87,9 +89,9 @@ Default location ([§5.2](05-2-panels.md#52-panels)): right bottom. The inspecto
 | Property | Notes |
 |---|---|
 | name, id (read-only) | |
-| src | Relative path. |
-| size | Native pixel size and size in meters, read-only. |
-| used by | Read-only list. |
+| src | Path relative to the `.rag.json` file, stored as typed. Editing it never changes the image shown in the session. |
+| size (px), size (m) | Read-only: the image's native size, e.g. "64 × 32", and that size divided by `pixelsPerMeter`, up to 3 decimals, e.g. "2 × 1". `—` with the reason "the image is not loaded" without an image in the session ([§2.3](02-object-model.md#23-sprites)). |
+| used by | Read-only list, the same as the Assets panel's Used by ([§5.6](05-6-hierarchy-assets-problems.md#56-hierarchy-assets-and-problems-panels)); clicking an entry selects the shape. With several assets selected it shows `—`. |
 
 **Clip**: all properties of [§4.1](04-animation-model.md#41-clips). Editing `key` shows a warning that game code referencing the old key will break.
 

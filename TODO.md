@@ -31,7 +31,7 @@
 - [x] #18 Group and Ungroup bodies
 - [x] #19 Hierarchy panel with tree, search, delete and add
 - [x] #20 Inspector framework with root and body properties
-- [ ] #21 Assets panel with import, drag-assign, usage and delete guard
+- [x] #21 Assets panel with import, drag-assign, usage and delete guard
 - [ ] #22 Inspector: shape and sprite properties
 - [x] #23 Inspector: joint properties
 - [ ] #24 Select tool: aimAxis handle and sprite edit mode

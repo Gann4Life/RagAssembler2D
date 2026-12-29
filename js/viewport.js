@@ -29,6 +29,7 @@ import { COLORS, LABEL_SIZE } from './viewport/style.js';
  * @typedef {object} ViewportOptions
  * @property {import('./model/model.js').Model} model Document model.
  * @property {import('./viewport/camera.js').Camera} camera Camera driven by navigation and framing.
+ * @property {import('./model/sprite-images.js').SpriteImages} images Session images of the sprite assets.
  * @property {import('./settings.js').Settings} settings Editor settings (grid, display mode, overlays).
  * @property {import('./model/selection.js').Selection} selection Selection shown by the gizmo layer.
  * @property {import('./modes.js').Modes} modes Modes; a mode change redraws the gizmos.
@@ -65,7 +66,7 @@ const READOUT_OUTLINE_WIDTH = 3;
 export async function createViewport(
   PIXI,
   host,
-  { model, camera, settings, selection, modes, tools, insets = () => NO_INSETS, onSpaceTap } = {},
+  { model, images, camera, settings, selection, modes, tools, insets = () => NO_INSETS, onSpaceTap } = {},
 ) {
   const app = new PIXI.Application();
   await app.init({
@@ -83,7 +84,7 @@ export async function createViewport(
 
   const grid = createGrid(PIXI, { camera, settings });
   const ghosts = createGhosts(PIXI, { model, camera });
-  const scene = createScene(PIXI, { model, camera, settings });
+  const scene = createScene(PIXI, { model, camera, settings, images });
   const gizmos = createGizmos(PIXI, { model, camera, selection, modes, settings, scene });
   const toolOverlay = new PIXI.Container();
   toolOverlay.label = 'tool-overlay';

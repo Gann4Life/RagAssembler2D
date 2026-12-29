@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-29
+
+### Added
+- Assets panel: import PNG, WebP and JPEG images with the Import button or by dropping files on the panel, and see each one with its thumbnail, name and path.
+- Assign a sprite by dragging an image onto a shape in the viewport or the Hierarchy, or with the Sprite asset dropdown in the Inspector, which also clears it with "(none)".
+- Sprites are drawn in the viewport, with a placeholder when the image is not loaded.
+- Delete image removes unused images; while an image is in use it stays disabled, and a Used by list shows where.
+- Inspector pages for shapes (name, ID, type and sprite asset) and sprite assets (name, ID, source path, image size and uses).
+- Known limitation: Save stores only the image paths, so images are not restored after a reload yet (#158).
+
 ## [0.25.0] - 2026-12-29
 
 ### Changed

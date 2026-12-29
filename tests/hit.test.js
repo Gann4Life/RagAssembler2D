@@ -50,6 +50,7 @@ test('style constants follow DESIGN §5.4', () => {
   assert.deepEqual(COLORS, {
     highlight: 0x5b9cf5,
     shapeOutline: 0xf08a24,
+    spritePlaceholder: 0xf5a524,
     gizmoZ: 0x3d6dff,
     invalid: 0xe5484d,
     gizmo: 0xd8dade,

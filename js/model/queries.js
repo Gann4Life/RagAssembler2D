@@ -224,3 +224,25 @@ export function referencesTo(model, uid) {
     .filter((track) => resolves(model.get(track).props.target));
   return { joints, tracks };
 }
+
+/**
+ * Finds the uses of a sprite asset by its file id.
+ * @param {import('./model.js').Model} model Document model.
+ * @param {number} assetUid Sprite asset uid.
+ * @returns {{ shapes: number[], tracks: number[] }} Shapes whose `sprite.asset` is the asset's id, in document order;
+ *   tracks with a key whose `v` is its id, in clip order, then track order, each once.
+ * @throws {Error} When the uid is unknown.
+ */
+export function spriteUsers(model, assetUid) {
+  if (model.get(assetUid) === null) throw new Error(`Unknown node uid ${assetUid}`);
+  const id = model.prop(assetUid, 'id');
+  const shapes = model
+    .children(ROOT_UID, 'bodies')
+    .flatMap((body) => model.children(body, 'fixtures'))
+    .filter((shape) => model.get(shape).props.sprite?.asset === id);
+  const tracks = model
+    .children(ROOT_UID, 'clips')
+    .flatMap((clip) => model.children(clip, 'tracks'))
+    .filter((track) => model.children(track, 'keys').some((key) => model.get(key).props.v === id));
+  return { shapes, tracks };
+}

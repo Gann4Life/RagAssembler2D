@@ -9,6 +9,7 @@ import {
   polygonCentroid,
   polygonProblems,
   shapeBounds,
+  shapeFrame,
   shapeGeometryValid,
   shapeMass,
   transformPoint,
@@ -361,4 +362,14 @@ test('bodyMassData has no center and no inertia without mass, and never throws',
   assert.deepEqual(bodyMassData(42), none);
   assert.deepEqual(fixtureDensities(null), []);
   assert.deepEqual(fixtureDensities({ mass: 1, fixtures: 7 }), []);
+});
+
+test('shapeFrame is the center of a circle, the center and angle of a box and the centroid of a polygon', () => {
+  assert.deepEqual(shapeFrame({ type: 'circle', center: [0.5, -1], radius: 2 }), { x: 0.5, y: -1, angle: 0 });
+  assert.deepEqual(shapeFrame({ type: 'box', center: [1, 2], width: 3, height: 4, angle: 0.7 }), { x: 1, y: 2, angle: 0.7 });
+  const triangle = shapeFrame({ type: 'polygon', vertices: [[1, 1], [4, 1], [1, 7]] });
+  near(triangle.x, 2);
+  near(triangle.y, 3);
+  assert.equal(triangle.angle, 0);
+  assert.throws(() => shapeFrame({ type: 'star' }), TypeError);
 });

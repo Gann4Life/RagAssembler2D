@@ -9,7 +9,11 @@ import { PAGE_BUILDERS, inspectorPage } from '../js/inspector/page.js';
 import { rootPage } from '../js/inspector/root-page.js';
 import { bodyPage } from '../js/inspector/body-page.js';
 import { jointPage } from '../js/inspector/joint-page.js';
+import { shapePage } from '../js/inspector/shape-page.js';
+import { spriteAssetPage } from '../js/inspector/sprite-asset-page.js';
+import { assignSprite, importSpriteAssets } from '../js/commands/sprite-assets.js';
 import { rigDocument } from './helpers/rigs.js';
+import { addSpriteClip, fakeImage } from './helpers/sprites.js';
 
 const near = (actual, expected, label = '') => assert.ok(Math.abs(actual - expected) < 1e-9, `${label} ${actual} !== ${expected}`);
 
@@ -87,6 +91,8 @@ test('inspector: an empty selection shows only the Document page, without select
   assert.equal(PAGE_BUILDERS.document, rootPage);
   assert.equal(PAGE_BUILDERS.body, bodyPage);
   assert.equal(PAGE_BUILDERS.joint, jointPage);
+  assert.equal(PAGE_BUILDERS.shape, shapePage);
+  assert.equal(PAGE_BUILDERS.spriteAsset, spriteAssetPage);
   assert.ok(Object.isFrozen(PAGE_BUILDERS));
 });
 
@@ -100,9 +106,13 @@ test('inspector: several types give a mixed page, a type without a builder an un
   assert.equal(mixed.summary, '2 bodies, 1 joint');
   assert.deepEqual(mixed.sections, []);
   assert.deepEqual(mixed.uids, [uid('b_base'), uid('j_pole'), uid('b_tip')]);
+  const [clip] = model.children(ROOT_UID, 'clips');
+  editor.selection.set([clip]);
+  assert.equal(page().kind, 'unbuilt');
+  assert.equal(page().title, 'Clip · walk');
   const shapes = model.children(uid('b_pole'), 'fixtures');
   editor.selection.set([shapes[0]]);
-  assert.equal(page().kind, 'unbuilt');
+  assert.equal(page().kind, 'object');
   assert.equal(page().title, 'Shape · pole_0');
   editor.selection.set([...shapes]);
   assert.equal(page().title, '2 shapes');
@@ -583,4 +593,100 @@ test('joint page: the rest angle is read-only without a child body or a placed a
   const animate = rowOf(page(), 'restAngle');
   assert.equal(animate.readOnly, true);
   assert.equal(animate.reason, 'only in Edit mode');
+});
+
+test('inspector: the Shape page shows name, id, type and the sprite dropdown with (none) first', () => {
+  const { editor, uid, page, rowOf, model } = setup();
+  const [head, arm] = editor.history.execute(importSpriteAssets(['head.png', 'arm.png']));
+  editor.history.execute(setProps([arm], { name: '' }));
+  const [a, b] = model.children(uid('b_pole'), 'fixtures');
+  editor.selection.set([a]);
+  const current = page();
+  assert.deepEqual(current.sections.map((section) => [section.id, section.rows.map((row) => row.id)]), [
+    ['shape', ['name', 'id', 'shape.type']],
+    ['sprite', ['sprite.asset']],
+  ]);
+  assert.deepEqual([rowOf(current, 'shape.type').text, rowOf(current, 'shape.type').readOnly], ['box', true]);
+  const row = rowOf(current, 'sprite.asset');
+  assert.deepEqual([row.control, row.value, row.readOnly, row.reason, row.key], ['select', null, false, null, undefined]);
+  assert.deepEqual(row.options, [{ value: null, label: '(none)' }, { value: head, label: 'head' }, { value: arm, label: 's_2' }]);
+  assert.deepEqual(row.edit, { kind: 'sprite-asset', uids: [a] });
+  editor.history.execute(assignSprite([a], arm));
+  assert.equal(rowOf(page(), 'sprite.asset').value, arm);
+  editor.selection.set([a, b]);
+  assert.equal(rowOf(page(), 'sprite.asset').value, MIXED);
+  assert.equal(rowOf(page(), 'shape.type').value, MIXED);
+  editor.history.execute(assignSprite([b], arm));
+  assert.equal(rowOf(page(), 'sprite.asset').value, arm);
+});
+
+test('inspector: a sprite commit assigns or clears every shape in one step, and is null when nothing changes', () => {
+  const { editor, uid, page, rowOf, model } = setup();
+  const [head] = editor.history.execute(importSpriteAssets(['head.png']));
+  const shapes = [...model.children(uid('b_pole'), 'fixtures')];
+  editor.selection.set(shapes);
+  const { edit } = rowOf(page(), 'sprite.asset');
+  const options = { pixelsPerMeter: 32 };
+  assert.equal(editCommand(model, edit, null, options), null);
+  editor.history.execute(editCommand(model, edit, head, options));
+  assert.deepEqual(shapes.map((shape) => model.prop(shape, 'sprite.asset')), ['s_1', 's_1']);
+  assert.equal(editor.history.state.undoLabel, 'Assign sprite');
+  assert.equal(editCommand(model, edit, head, options), null);
+  editor.history.execute(editCommand(model, edit, null, options));
+  assert.deepEqual(shapes.map((shape) => model.prop(shape, 'sprite.asset')), [null, null]);
+  assert.equal(editor.history.state.undoLabel, 'Clear sprite');
+  editor.history.undo();
+  assert.deepEqual(shapes.map((shape) => model.prop(shape, 'sprite.asset')), ['s_1', 's_1']);
+});
+
+test('inspector: Animate shows the document sprite read-only with the mode reason and no key button', () => {
+  const { editor, uid, page, rowOf, model } = setup();
+  const [head] = editor.history.execute(importSpriteAssets(['head.png']));
+  const [shape] = model.children(uid('b_pole'), 'fixtures');
+  editor.history.execute(assignSprite([shape], head));
+  editor.modes.openClip(model.children(ROOT_UID, 'clips')[0]);
+  editor.selection.set([shape]);
+  const row = rowOf(page(), 'sprite.asset');
+  assert.deepEqual([row.value, row.readOnly, row.reason, row.animated, row.key], [head, true, 'only in Edit mode', false, undefined]);
+});
+
+test('inspector: the Sprite asset page shows the source, both sizes and the uses', () => {
+  const { editor, uid, page, rowOf, model } = setup();
+  const [head, arm] = editor.history.execute(importSpriteAssets(['head.png', 'arm.png']));
+  editor.selection.set([head]);
+  const missing = page();
+  assert.equal(missing.title, 'Sprite asset · head');
+  assert.deepEqual(missing.sections.flatMap((section) => section.rows).map((row) => row.id), ['name', 'id', 'src', 'sizePx', 'sizeM', 'usedBy']);
+  for (const id of ['sizePx', 'sizeM']) {
+    assert.deepEqual([rowOf(missing, id).text, rowOf(missing, id).reason, rowOf(missing, id).readOnly], ['—', 'the image is not loaded', true]);
+  }
+  assert.deepEqual([rowOf(missing, 'src').text, rowOf(missing, 'src').readOnly], ['sprites/head.png', false]);
+  editor.images.set(head, fakeImage('head'));
+  assert.deepEqual(['sizePx', 'sizeM'].map((id) => [rowOf(page(), id).text, rowOf(page(), id).unit]), [['64 × 32', 'px'], ['2 × 1', 'm']]);
+  assert.equal(rowOf(page(), 'sizePx').reason, 'read from the image');
+  editor.history.execute(setProps([ROOT_UID], { 'units.pixelsPerMeter': 30 }));
+  assert.equal(rowOf(page(), 'sizeM').text, '2.133 × 1.067');
+  assert.equal(rowOf(page(), 'sizePx').text, '64 × 32');
+  const [shape] = model.children(uid('b_pole'), 'fixtures');
+  editor.history.execute(assignSprite([shape], head));
+  editor.history.execute(addSpriteClip(model.prop(shape, 'id'), ['s_1'], { name: 'Run', key: 'run' }));
+  assert.deepEqual(rowOf(page(), 'usedBy').items.map((item) => [item.uid, item.label]), [[shape, 'pole_0'], [shape, 'Run · pole_0']]);
+  editor.selection.set([head, arm]);
+  assert.equal(page().title, '2 sprite assets');
+  assert.deepEqual([rowOf(page(), 'usedBy').value, rowOf(page(), 'usedBy').items], [MIXED, []]);
+  assert.deepEqual([rowOf(page(), 'sizePx').text, rowOf(page(), 'sizePx').reason], ['—', 'the image is not loaded']);
+  assert.equal(inspectorPage({ ...editor, images: undefined }).kind, 'object');
+});
+
+test('inspector: a source is stored as typed and leaves the image alone', () => {
+  const { editor, page, rowOf, model } = setup();
+  const [head] = editor.history.execute(importSpriteAssets(['head.png']));
+  const image = fakeImage('head');
+  editor.images.set(head, image);
+  editor.selection.set([head]);
+  editor.history.execute(editCommand(model, rowOf(page(), 'src').edit, ' ../Art/Head.PNG ', { pixelsPerMeter: 32 }));
+  assert.equal(model.prop(head, 'src'), ' ../Art/Head.PNG ');
+  assert.equal(editor.history.state.undoLabel, 'Edit source');
+  assert.equal(editor.images.get(head), image);
+  assert.equal(image.releases, 0);
 });

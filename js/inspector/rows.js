@@ -2,6 +2,7 @@ import { fieldsOf } from '../../lib/schema.js';
 import { setProps } from '../commands/props.js';
 import { setRestAngles } from '../commands/transform.js';
 import { setChannelKey } from '../commands/keys.js';
+import { assignSprite } from '../commands/sprite-assets.js';
 import { channelValueAt, findTrack, keyAt } from '../model/clip-channels.js';
 import { displayUnit, fromDisplay, toDisplay } from '../units.js';
 
@@ -16,6 +17,8 @@ import { displayUnit, fromDisplay, toDisplay } from '../units.js';
  * @property {{ clip: number, time: number, editable: boolean }|null} animate Open clip, playhead (s) and whether
  *   animation edits are allowed (`edit.animation`, no gesture) in Animate mode, else `null`.
  * @property {number} pixelsPerMeter Document scale, px/m, finite and > 0.
+ * @property {Pick<import('../model/sprite-images.js').SpriteImages, 'get'>|null} [images] Session images of the sprite
+ *   assets; `null` when not given.
  */
 
 /**
@@ -33,9 +36,10 @@ import { displayUnit, fromDisplay, toDisplay } from '../units.js';
  *   | { kind: 'rest-angle', uids: ReadonlyArray<number>, label: string }
  *   | { kind: 'action', action: string, label: string }
  *   | { kind: 'channel-key', clip: number, target: number, channel: string, time: number, label: string }
+ *   | { kind: 'sprite-asset', uids: ReadonlyArray<number> }
  *   | { kind: 'select' }} InspectorEdit
  *   `props`: `setProps` of the value in the data `unit`; `root-body`: `editor.setRootBody`; `rest-angle`: `setRestAngles` of the joints with the value in degrees; `action`: `editor.actions.run` with `label`; `channel-key`:
- *   `setChannelKey` of the value in % at `time`; `select`: a list item selects its uid. `label` is the undo step or
+ *   `setChannelKey` of the value in % at `time`; `sprite-asset`: `assignSprite` of the chosen asset uid, or `null`, to the shapes; `select`: a list item selects its uid. `label` is the undo step or
  *   the refused-action label.
  */
 
@@ -64,8 +68,9 @@ import { displayUnit, fromDisplay, toDisplay } from '../units.js';
  * @property {number} [min] Lower bound, display units.
  * @property {number} [max] Upper bound, display units.
  * @property {boolean} [exclusiveMin] Whether `min` itself is invalid.
- * @property {ReadonlyArray<{ value: number, label: string }>} [options] Select options: body uids and labels.
- * @property {ReadonlyArray<{ uid: number, label: string, muted: boolean, icon: string }>} [items] List items; `muted`
+ * @property {ReadonlyArray<{ value: number|null, label: string }>} [options] Select options: uids and labels;
+ *   an option with `value` `null` makes "(none)" selectable.
+ * @property {ReadonlyArray<{ uid: number|null, label: string, muted: boolean, icon: string }>} [items] List items; `muted`
  *   when the label is the id; `icon` names the shape type.
  * @property {string|null} [hint] Short help shown in the field's tooltip.
  * @property {boolean} readOnly Whether the field refuses edits.
@@ -196,8 +201,8 @@ function bound(value, dataUnit, pixelsPerMeter) {
  * @property {boolean} [animated] Whether it is a channel value; default from the schema.
  * @property {boolean} [modeFree] Not made read-only by the mode or a gesture (lists that only select).
  * @property {InspectorEdit|null} [edit] Commit, instead of a props edit of the path.
- * @property {ReadonlyArray<{ value: number, label: string }>} [options] Select options.
- * @property {ReadonlyArray<{ uid: number, label: string, muted: boolean, icon: string }>} [items] List items.
+ * @property {ReadonlyArray<{ value: number|null, label: string }>} [options] Select options.
+ * @property {ReadonlyArray<{ uid: number|null, label: string, muted: boolean, icon: string }>} [items] List items.
  * @property {number} [min] Lower bound in data units, instead of the schema one.
  * @property {number} [max] Upper bound in data units, instead of the schema one.
  * @property {InspectorKey} [key] Key button ◇ of the row.
@@ -374,20 +379,28 @@ function propsCommand(model, edit, displayed, component, pixelsPerMeter) {
   return commands.length === 1 ? commands[0] : compositeCommand(edit.label, commands);
 }
 
+function spriteAssetCommand(model, edit, assetUid) {
+  const id = assetUid === null ? null : model.prop(assetUid, 'id');
+  if (edit.uids.every((uid) => (model.prop(uid, 'sprite')?.asset ?? null) === id)) return null;
+  return assignSprite(edit.uids, assetUid);
+}
+
 /**
  * The command of a committed value: `setProps` for a props edit (one per object for a vec2 component, each keeping
  * its other component), with the value converted to data units. Pure.
  * @param {import('../model/model.js').Model} model Document model.
  * @param {InspectorEdit} edit Edit of the row, as captured when the field got focus.
- * @param {*} displayValue Committed value in display units (number, string or boolean).
+ * @param {*} displayValue Committed value in display units (number, string or boolean); a sprite asset uid or `null` for
+ *   a sprite-asset edit.
  * @param {{ component?: 0|1, pixelsPerMeter: number }} options Vec2 component, and the document scale, px/m.
  * @returns {import('../commands/history.js').Command|null} The command, or `null` when every object already
  *   holds the value.
- * @throws {Error} When the edit is not a props, rest-angle or channel-key edit.
+ * @throws {Error} When the edit is not a props, rest-angle, channel-key or sprite-asset edit.
  */
 export function editCommand(model, edit, displayValue, { component, pixelsPerMeter } = {}) {
   if (edit?.kind === 'props') return propsCommand(model, edit, displayValue, component, pixelsPerMeter);
   if (edit?.kind === 'rest-angle') return setRestAngles(model, [...edit.uids], fromDisplay(displayValue, 'rad') + 0, edit.label);
   if (edit?.kind === 'channel-key') return channelKeyCommand(model, edit, fromDisplay(displayValue, 'mult') + 0);
+  if (edit?.kind === 'sprite-asset') return spriteAssetCommand(model, edit, displayValue);
   throw new Error(`An inspector edit of kind "${edit?.kind}" is not a command`);
 }

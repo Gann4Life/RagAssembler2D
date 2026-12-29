@@ -57,8 +57,8 @@ function domId(rowId, component) {
 
 /**
  * Mounts the Inspector panel into a dock panel element, replacing its content. It shows the page of the selection
- * (`DESIGN.md` §5.7), redraws at most once per animation frame after selection, model, mode, playhead and history
- * events, and commits edits as one undo step each through `editCommand` and `history.execute`, `editor.setRootBody`
+ * (`DESIGN.md` §5.7), redraws at most once per animation frame after selection, model, mode, playhead, history and
+ * image events, and commits edits as one undo step each through `editCommand` and `history.execute`, `editor.setRootBody`
  * and `editor.actions.run`; a shape of the list is selected with `selection.set`. Never mutates the model itself.
  * @param {HTMLElement} element Panel element given by the dock.
  * @param {import('../editor.js').Editor} editor Editor core.
@@ -262,28 +262,32 @@ export function createInspector(element, editor) {
     select.id = domId(row.id);
     select.dataset.row = row.id;
     const state = { row, signature: '' };
+    const valueText = (value) => (value === null ? '' : value === MIXED ? MIXED_TEXT : String(value));
+    const lockedOption = (value, text) => {
+      const option = doc.createElement('option');
+      option.value = value;
+      option.textContent = text;
+      option.disabled = true;
+      return option;
+    };
     const update = (current) => {
       state.row = current;
-      const signature = JSON.stringify([current.value === null, current.options]);
+      const clearable = (current.options ?? []).some((option) => option.value === null);
+      const signature = JSON.stringify([current.value === null, current.value === MIXED, current.options]);
       if (signature !== state.signature) {
         state.signature = signature;
         const options = [];
-        if (current.value === null) {
-          const none = doc.createElement('option');
-          none.value = '';
-          none.textContent = '(none)';
-          none.disabled = true;
-          options.push(none);
-        }
+        if (current.value === MIXED) options.push(lockedOption(MIXED_TEXT, MIXED_TEXT));
+        if (current.value === null && !clearable) options.push(lockedOption('', '(none)'));
         for (const option of current.options ?? []) {
           const element = doc.createElement('option');
-          element.value = String(option.value);
+          element.value = valueText(option.value);
           element.textContent = option.label;
           options.push(element);
         }
         select.replaceChildren(...options);
       }
-      select.value = current.value === null ? '' : String(current.value);
+      select.value = valueText(current.value);
       select.setAttribute('aria-disabled', String(current.readOnly));
     };
     select.addEventListener('mousedown', (event) => {
@@ -296,10 +300,18 @@ export function createInspector(element, editor) {
       event.preventDefault();
       refuse(state.row);
     });
+    const commit = (chosen) => {
+      const { edit } = state.row;
+      if (state.row.readOnly || edit === null) return false;
+      if (edit.kind === 'root-body') return chosen !== null && editor.setRootBody(chosen);
+      guarded(() => {
+        const command = editCommand(model, edit, chosen, { pixelsPerMeter: page.pixelsPerMeter });
+        if (command !== null) history.execute(command);
+      }, state.row.label);
+      return true;
+    };
     select.addEventListener('change', () => {
-      const chosen = Number(select.value);
-      const applied = !state.row.readOnly && select.value !== '' && editor.setRootBody(chosen);
-      if (!applied) update(state.row);
+      if (!commit(select.value === '' ? null : Number(select.value))) update(state.row);
       schedule();
     });
     tooltip(select, () => (state.row.readOnly && state.row.reason ? `${state.row.label} (${state.row.reason})` : state.row.label));
@@ -330,12 +342,13 @@ export function createInspector(element, editor) {
         button.className = 'inspector-list-item';
         button.dataset.row = current.id;
         button.dataset.uid = String(entry.uid);
+        if (entry.uid === null) button.setAttribute('aria-disabled', 'true');
         const label = doc.createElement('span');
         label.className = entry.muted ? 'inspector-list-label is-muted' : 'inspector-list-label';
         label.textContent = entry.label;
         button.append(svgIcon(doc, SHAPE_ICONS[entry.icon] ?? SHAPE_ICONS.shape), label);
         button.addEventListener('click', () => {
-          if (model.get(entry.uid)) selection.set([entry.uid]);
+          if (entry.uid !== null && model.get(entry.uid)) selection.set([entry.uid]);
         });
         item.append(button);
         return item;
@@ -568,6 +581,7 @@ export function createInspector(element, editor) {
     modes.on('mode', schedule),
     modes.on('playhead', schedule),
     history.on('history', schedule),
+    editor.images.on('images', schedule),
   ];
 
   page = inspectorPage(editor);

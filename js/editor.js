@@ -1,3 +1,4 @@
+import { Emitter } from '../lib/emitter.js';
 import { defaultsOf } from '../lib/schema.js';
 import { Model, ROOT_UID } from './model/model.js';
 import { applyTorque, torqueMessage, touchesRig } from './model/motor-torque.js';
@@ -7,8 +8,10 @@ import { duplicatePlan, duplicateSelection } from './commands/duplicate.js';
 import { groupBodies, groupPlan, splitParts, splitShapes, ungroupBodies, ungroupParts } from './commands/group.js';
 import { clampKeysToLimits, keysOutsideLimits } from './commands/keys.js';
 import { rootBodyPlan, setRootBody } from './commands/root-body.js';
-import { selectedBodies } from './model/queries.js';
+import { assignSprite, deleteSpriteAssets, importSpriteAssets, isImageFile } from './commands/sprite-assets.js';
+import { selectedBodies, spriteUsers } from './model/queries.js';
 import { Selection } from './model/selection.js';
+import { SpriteImages } from './model/sprite-images.js';
 import { Rename, renameTarget } from './rename.js';
 import { History } from './commands/history.js';
 import { Modes } from './modes.js';
@@ -47,6 +50,16 @@ import { hingeTool } from './tools/hinge.js';
  * @property {(bodyUid: number) => boolean} setRootBody Runs Set as root body on a body, as one undo step with the
  *   action's status message; returns `false` and changes nothing when the action would refuse it (not Edit mode, a
  *   gesture, a pending confirmation, not a body, already `rootBody`).
+ * @property {SpriteImages} images Session images of the sprite assets; not undoable.
+ * @property {(files: Iterable<File>) => Promise<number[]>} importImages Imports image files as sprite assets, one undo
+ *   step, selects them and reports rejected files through the `notify` option; waits for an open gesture after reading.
+ *   Resolves the new uids, empty when nothing was imported (no `imageFiles` option, Simulate mode, another import being
+ *   read, only rejected files, or the document replaced meanwhile); never rejects.
+ * @property {(listener: (reading: boolean) => void) => (() => void)} onImporting Subscribes to image reading: `true`
+ *   when an import starts reading its files, `false` when it ends, whatever its result. Returns the unsubscribe function.
+ * @property {(shapeUids: ReadonlyArray<number>, assetUid: number|null) => boolean} assignSprite Sets, or clears with
+ *   `null`, the sprite asset of shapes as one undo step; returns `false` and changes nothing when refused (not Edit mode,
+ *   a gesture, a pending confirmation, no shapes, or uids of other types).
  */
 
 /**
@@ -59,9 +72,17 @@ import { hingeTool } from './tools/hinge.js';
  */
 
 /**
+ * Browser image I/O injected into the editor.
+ * @typedef {object} ImageFileService
+ * @property {() => Promise<File[]>} pick Shows the image file picker; resolves the chosen files, empty when cancelled.
+ * @property {(file: File) => Promise<import('./model/sprite-images.js').SpriteImage>} read Reads and decodes a file;
+ *   rejects when it cannot.
+ */
+
+/**
  * What a core action tells the user; rendered by the message dialog.
  * @typedef {object} Notice
- * @property {'load-error'|'load-notes'|'save-error'} kind What reports.
+ * @property {'load-error'|'load-notes'|'save-error'|'import-error'} kind What reports.
  * @property {string} title Dialog heading.
  * @property {string} message Plain-text sentence or two.
  * @property {ReadonlyArray<string>} items At most 50 plain-text lines, then `and N more`; may be empty.
@@ -222,6 +243,15 @@ function saveWriteErrorNotice() {
   return notice('save-error', 'Cannot save', 'The file could not be written. The ragdoll still has unsaved changes.', []);
 }
 
+function importErrorNotice(lines, importedAny) {
+  return notice(
+    'import-error',
+    importedAny ? 'Some images were not imported' : 'No image was imported',
+    `${countOf(lines.length, 'file')} skipped.`,
+    lines,
+  );
+}
+
 function countClips(count) {
   return `${count} ${count === 1 ? 'clip' : 'clips'}`;
 }
@@ -239,24 +269,27 @@ const TOOLS = Object.freeze([selectTool, selectBoxTool, poseTool, circleTool, bo
  * actions. The tool registry is the first `mode` listener, so a mode change cancels the operation in progress
  * before anything else hears it. Registers the `undo`, `redo` and `escape` actions, one `tool:<id>` action
  * per registered tool, the `pivot-mode` action that toggles the `gizmo.pivot` setting (refused during a gesture),
- * the `delete`, `group`, `ungroup`, `split`, `duplicate`, `rename`, `add-shape`, `set-root-body`, `clamp-keys-to-limits`, `add-joint`, `new`
- * actions, the mode switch's `mode:edit` and `mode:animate`, plus `load` and `save` when `files` is given. Every new
+ * the `delete`, `group`, `ungroup`, `split`, `duplicate`, `rename`, `add-shape`, `set-root-body`, `clamp-keys-to-limits`, `add-joint`, `new`,
+ * `delete-image` actions, the mode switch's `mode:edit` and `mode:animate`, plus `load` and `save` when `files` is given
+ * and `import-images` when `imageFiles` is given. Every new
  * undo step that changes bodies, joints or `rootBody` also sets the automatic motor torque in the same step.
  * Refused labelled actions and disabled tools report "*Label*: *reason*" through `status`.
  * @param {{ settings?: Settings, physics?: import('./tools/tool.js').PhysicsService|null,
  *   confirm?: (request: ConfirmRequest) => Promise<boolean>, notify?: (notice: Notice) => Promise<void>,
- *   files?: FileService|null, editorVersion?: () => string, uiBusy?: () => boolean,
+ *   files?: FileService|null, imageFiles?: ImageFileService|null, editorVersion?: () => string, uiBusy?: () => boolean,
  *   playback?: import('./tools/tool.js').PlaybackService, status?: (text: string) => void }} [options]
  *   Restored editor settings, defaults when
  *   omitted; physics service for the Pose tool, `null` when omitted; how actions ask before a destructive step,
  *   always confirming when omitted; how actions report to the user, ignoring notices when omitted; file picker and
- *   download, `null` when omitted (`load` and `save` are then not registered); getter of the running editor's
+ *   download, `null` when omitted (`load` and `save` are then not registered); image picker and decoder, `null` when
+ *   omitted (`import-images` is then not registered); getter of the running editor's
  *   version, `dev` when omitted; whether a UI menu or dialog is open, which disables `rename`, never when omitted;
  *   Animate playback for the tools, never playing when omitted; status line
  *   messages, ignored when omitted.
  * @returns {Readonly<Editor>} The editor.
  * @throws {TypeError} When `settings` is given and is not a `Settings` instance, `confirm` or `notify` is given
- *   and is not a function, `files` is neither `null` nor an object with `openText` and `saveText` functions, or
+ *   and is not a function, `files` is neither `null` nor an object with `openText` and `saveText` functions,
+ *   `imageFiles` is neither `null` nor an object with `pick` and `read` functions, or
  *   `editorVersion`, `uiBusy` or `status` is given and is not a function.
  */
 export function createEditor({
@@ -265,6 +298,7 @@ export function createEditor({
   confirm = () => Promise.resolve(true),
   notify = () => Promise.resolve(),
   files = null,
+  imageFiles = null,
   editorVersion = () => DEV_VERSION,
   uiBusy = () => false,
   playback = undefined,
@@ -275,6 +309,9 @@ export function createEditor({
   if (typeof notify !== 'function') throw new TypeError('notify must be a function');
   if (files !== null && (typeof files?.openText !== 'function' || typeof files.saveText !== 'function')) {
     throw new TypeError('files must be null or provide openText and saveText functions');
+  }
+  if (imageFiles !== null && (typeof imageFiles?.pick !== 'function' || typeof imageFiles.read !== 'function')) {
+    throw new TypeError('imageFiles must be null or provide pick and read functions');
   }
   if (typeof editorVersion !== 'function') throw new TypeError('editorVersion must be a function');
   if (typeof uiBusy !== 'function') throw new TypeError('uiBusy must be a function');
@@ -287,6 +324,7 @@ export function createEditor({
     }
   };
   const model = new Model();
+  const images = new SpriteImages(model);
   let changing = null;
   model.on('change', ({ changes }) => {
     changing = changes;
@@ -630,6 +668,106 @@ export function createEditor({
     reason: () => modeReason('edit.rest'),
   });
 
+  const importing = new Emitter();
+  let reading = false;
+  const setReading = (value) => {
+    reading = value;
+    importing.emit('importing', value);
+  };
+  const gestureEnd = () =>
+    new Promise((resolve) => {
+      const off = history.on('history', () => {
+        if (history.inGesture) return;
+        off();
+        resolve();
+      });
+    });
+  const readImageFile = async (file) => {
+    if (!isImageFile(file)) return { file, image: null, problem: 'not a PNG, WebP or JPEG image' };
+    try {
+      return { file, image: await imageFiles.read(file), problem: null };
+    } catch {
+      return { file, image: null, problem: 'the image could not be read' };
+    }
+  };
+  const addImages = (read, unstored) => {
+    const uids = history.execute(importSpriteAssets(read.map(({ file }) => file.name)));
+    uids.forEach((uid, index) => {
+      unstored.delete(read[index].image);
+      images.set(uid, read[index].image);
+    });
+    selection.set(uids);
+    return uids;
+  };
+  const importImages = async (files) => {
+    if (imageFiles === null || reading || !modes.can('assets.import')) return [];
+    let replaced = false;
+    const offReset = model.on('reset', () => {
+      replaced = true;
+    });
+    const unstored = new Set();
+    setReading(true);
+    try {
+      const results = await Promise.all([...files].map(readImageFile));
+      const read = results.filter(({ image }) => image !== null);
+      for (const { image } of read) unstored.add(image);
+      while (history.inGesture) await gestureEnd();
+      if (replaced || !modes.can('assets.import')) return [];
+      const uids = read.length === 0 ? [] : addImages(read, unstored);
+      const rejected = results.filter(({ problem }) => problem !== null).map(({ file, problem }) => `${file.name}: ${problem}`);
+      if (rejected.length > 0) tell(importErrorNotice(rejected, uids.length > 0));
+      return uids;
+    } catch {
+      return [];
+    } finally {
+      offReset();
+      for (const image of unstored) image.release();
+      setReading(false);
+    }
+  };
+  if (imageFiles !== null) {
+    actions.register('import-images', {
+      run: () => {
+        let picking;
+        try {
+          picking = Promise.resolve(imageFiles.pick());
+        } catch (error) {
+          picking = Promise.reject(error);
+        }
+        return picking.then(importImages).catch(() => []);
+      },
+      isEnabled: () => modes.can('assets.import') && !history.inGesture && !confirming && !reading,
+      reason: () => modeReason('assets.import'),
+    });
+  }
+  const selectedAssets = () => selection.objects.filter((uid) => model.get(uid)?.type === 'spriteAsset');
+  const isAssetUsed = (uid) => {
+    const { shapes, tracks } = spriteUsers(model, uid);
+    return shapes.length + tracks.length > 0;
+  };
+  actions.register('delete-image', {
+    run: () => {
+      history.execute(deleteSpriteAssets(selectedAssets()));
+    },
+    isEnabled: () => {
+      if (!modes.can('assets.delete') || history.inGesture || confirming) return false;
+      const assets = selectedAssets();
+      return assets.length > 0 && !assets.some(isAssetUsed);
+    },
+    reason: () => {
+      const byMode = modeReason('assets.delete');
+      if (byMode !== null || history.inGesture || confirming) return byMode;
+      return selectedAssets().length === 0 ? 'select an image' : 'in use, see Used by';
+    },
+  });
+  const assignSpriteTo = (shapeUids, assetUid) => {
+    if (confirming || !canEditRest() || shapeUids.length === 0) return false;
+    if (!shapeUids.every((uid) => model.get(uid)?.type === 'shape')) return false;
+    if (assetUid !== null && model.get(assetUid)?.type !== 'spriteAsset') return false;
+    history.execute(assignSprite(shapeUids, assetUid));
+    return true;
+  };
+
   let lastClip = null;
   let openClip = null;
   let openClipLabel = null;
@@ -711,5 +849,9 @@ export function createEditor({
     status: say,
     modeTitle,
     setRootBody: setRootBodyOn,
+    images,
+    importImages,
+    onImporting: (listener) => importing.on('importing', listener),
+    assignSprite: assignSpriteTo,
   });
 }
