@@ -75,20 +75,25 @@ Each channel of each target is resolved independently, every step:
    - **additive:**
      - `angle` and `bodyAngle`: `value = below + clipValue · w` (the clip stores offsets);
      - multipliers: `value = below · lerp(1, clipValue, w)`.
-   - **discrete** (`sprite`): always override, regardless of `blend`. The clip's value is taken when `w ≥ 0.5`, so the image switches at the middle of a fade.
+   - **discrete** (`sprite`): always override, regardless of `blend`. The clip's value is taken when `w ≥ 0.5`.
 
-   `w` is the clip's effective weight: fade progress × runtime weight.
+   `w` is the clip's runtime weight (0–1). Fade progress is not part of it: every fade is a crossfade (below).
 3. Apply **procedural overrides** ([§4.8](#48-procedural-joint-control)) on top of all layers.
-4. Clamp multiplier channels to 0–1.
+4. Clamp multiplier channels to 0–1, once, on the final value (not per layer).
 5. Apply the root multipliers: `strength`, `gain` and `damping` to every joint ([§3](03-physics-drive-model.md#3-physics-drive-model-springs-via-motors)); `balance`, `gain` and `damping` to the balance controller ([§3.2](03-physics-drive-model.md#32-balance-controller-rootbody-orientation)). **The root never replaces joint values, it only scales them.** Root `bodyAngle` is not a multiplier: it feeds only the balance controller and FK. Procedural overrides never touch it.
 
 **Crossfade on the same layer.** When a clip enters a layer that already has an active clip, both are evaluated against the same `below`:
 
 ```
-layerResult = lerp(outgoingResult, incomingResult, t / fadeIn)
+p           = t / fade duration                         // 0–1; fadeIn, or fadeOut when stopping
+layerResult = lerp(outgoingResult, incomingResult, p)
 ```
 
-When the crossfade ends, the outgoing clip is removed. A clip entering an empty layer fades from `below`. Stopping with a fade does the reverse.
+- Each side's result is step 2 with its own clip, `blend` and `w`. A side without a track for the channel, or without a clip, gives `below`.
+- **Discrete channels** take the incoming result when `p ≥ 0.5`, else the outgoing one, so the image switches at the middle of a fade.
+- **Empty layer:** entering one is a crossfade from a side without a clip (from `below`); stopping with a fade is a crossfade to one, also when it interrupts another crossfade.
+- **Interrupted crossfade:** when a clip enters mid-crossfade, the whole blended state of the layer becomes the outgoing side, so the result does not jump.
+- When the crossfade ends, the whole outgoing side is removed.
 
 ## 4.5 Playback rules
 - `play(key)` on a layer whose active clip is the same key is a no-op, unless `restart: true` is passed. It may still update `weight` / `speed`.
