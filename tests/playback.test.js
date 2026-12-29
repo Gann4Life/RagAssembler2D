@@ -109,7 +109,7 @@ test('stop removes only the active clip', () => {
   assert.equal(rag.isPlaying('walk'), false);
 });
 
-test('the highest active layer drives the pose', () => {
+test('the highest active layer wins on the channels it tracks', () => {
   const clips = [clip('walk', { layer: 0 }), clip('aim', { layer: 5, keys: [{ t: 0, v: 0.4, interp: 'linear' }] })];
   const { rag, joints } = fakeInstance({ clips });
   rag.play('walk');
@@ -120,6 +120,28 @@ test('the highest active layer drives the pose', () => {
   rag.stop('aim');
   rag.update(0);
   drives(joints, 0.5, 1);
+});
+
+test('a higher layer leaves the channels it does not track to the layers below, whatever the play order', () => {
+  const alive = clip('alive', { layer: 99 });
+  alive.tracks = [{ target: 'root', channel: 'strength', keys: [{ t: 0, v: 1, interp: 'linear' }] }];
+  for (const order of [['walk', 'alive'], ['alive', 'walk']]) {
+    const { rag, joints } = fakeInstance({ clips: [clip('walk', { layer: 0 }), alive] });
+    for (const key of order) rag.play(key);
+    rag.update(0.5);
+    drives(joints, 0.5, 1);
+  }
+});
+
+test('an additive layer offsets the clip below and adds its rate, whatever the play order', () => {
+  const lean = clip('lean', { layer: 5, keys: [{ t: 0, v: 0, interp: 'linear' }, { t: 1, v: 0.4, interp: 'linear' }] });
+  lean.blend = 'additive';
+  for (const order of [['walk', 'lean'], ['lean', 'walk']]) {
+    const { rag, joints } = fakeInstance({ clips: [clip('walk', { layer: 0 }), lean] });
+    for (const key of order) rag.play(key);
+    rag.update(0.5);
+    drives(joints, 0.7, 1.4);
+  }
 });
 
 test('the motor follows the clip angle and rate at the step end time, with no look-ahead', () => {
